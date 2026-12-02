@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Streamlit secrets (config.toml IS committed)
+.streamlit/secrets.toml
+
+# Data: real hospital data must never go to GitHub (LGPD / patient privacy)
+data/
+dados_reais/
+*.csv
+*.xlsx
+*.parquet
+*.db
+*.sqlite
+
+# Trained models
+*.pkl
+*.joblib
+*.json.model
+
+# Environment / credentials
+.env
+.env.*
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

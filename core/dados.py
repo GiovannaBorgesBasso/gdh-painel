@@ -1,0 +1,110 @@
+"""
+Camada de dados do painel.
+
+IMPORTANTE: tudo aqui é SINTÉTICO e provisório. Este arquivo é o "contrato"
+entre o front-end e o resto do time: enquanto os modelos reais (XGBoost,
+Prophet, DATASUS) não ficam prontos, estas funções devolvem dados falsos
+NO MESMO FORMATO que os reais deverão ter. Quando o time entregar os modelos,
+basta trocar o corpo das funções — as telas não mudam.
+
+Contratos:
+  carregar_historico()  -> DataFrame [data, ala, ocupados, capacidade]
+  estado_atual()        -> DataFrame [ala, capacidade, ocupados, ocupacao,
+                                      acima_permanencia, altas_previstas_hoje,
+                                      eletivas_amanha]
+  prever(ala)           -> DataFrame [horizonte_h, data, previsto, lim_inf, lim_sup]
+  fatores_previsao(ala) -> DataFrame [fator, impacto]   (no futuro: valores SHAP)
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+# Números FICTÍCIOS. Substituir pelos dados reais do HC-UFG no mapeamento.
+ALAS = {
+    #  nome               leitos  chegadas/dia  permanência média (dias)
+    "Clínica Médica":    (60,     9.0,          5.8),
+    "Clínica Cirúrgica": (45,     8.5,          4.6),
+    "UTI Adulto":        (20,     2.6,          6.5),
+    "Pediatria":         (30,     4.2,          4.8),
+    "Obstetrícia":       (25,     8.0,          2.4),
+}
+
+# Peso de cada dia da semana nas chegadas (seg=0 ... dom=6)
+SAZONALIDADE_SEMANAL = np.array([1.20, 1.12, 1.05, 1.02, 0.98, 0.80, 0.83])
+
+
+def _lognormal(rng, media, cv, n):
+    sigma2 = np.log(1 + cv**2)
+    mu = np.log(media) - sigma2 / 2
+    return rng.lognormal(mu, np.sqrt(sigma2), n)
+
+
+def carregar_historico(dias: int = 180, seed: int = 42) -> pd.DataFrame:
+    """Ocupação diária por ala nos últimos `dias` dias (sintético)."""
+    rng = np.random.default_rng(seed)
+    hoje = pd.Timestamp.today().normalize()
+    datas = pd.date_range(end=hoje, periods=dias, freq="D")
+    linhas = []
+    for ala, (cap, lam, perm) in ALAS.items():
+        saidas = []  # dia (índice) em que cada paciente internado sai
+        for i, d in enumerate(datas):
+            fator = SAZONALIDADE_SEMANAL[d.dayofweek]
+            n = rng.poisson(lam * fator)
+            estadias = np.ceil(_lognormal(rng, perm, 0.8, n)).astype(int)
+            saidas = [s for s in saidas if s > i]
+            for e in estadias:
+                if len(saidas) < cap:  # se lotado, paciente não entra (fica na espera)
+                    saidas.append(i + max(int(e), 1))
+            linhas.append({"data": d, "ala": ala, "ocupados": len(saidas), "capacidade": cap})
+    return pd.DataFrame(linhas)
+
+
+def estado_atual(seed: int = 42) -> pd.DataFrame:
+    """Foto de hoje: uma linha por ala."""
+    hist = carregar_historico(seed=seed)
+    hoje = hist[hist["data"] == hist["data"].max()].copy()
+    rng = np.random.default_rng(seed + 1)
+    hoje["ocupacao"] = hoje["ocupados"] / hoje["capacidade"]
+    hoje["acima_permanencia"] = [int(rng.binomial(o, 0.12)) for o in hoje["ocupados"]]
+    hoje["altas_previstas_hoje"] = [int(rng.poisson(ALAS[a][1] * 0.8)) for a in hoje["ala"]]
+    hoje["eletivas_amanha"] = [int(rng.integers(5, 12)) if a == "Clínica Cirúrgica" else 0
+                               for a in hoje["ala"]]
+    return hoje.drop(columns="data").reset_index(drop=True)
+
+
+def prever(ala: str, seed: int = 42) -> pd.DataFrame:
+    """Previsão de ocupação (fração 0–1) para 24, 48 e 72 h.
+
+    PROVISÓRIO: média dos mesmos dias da semana nas últimas 8 semanas,
+    ajustada pelo nível atual. Será trocado pelo modelo do time.
+    """
+    hist = carregar_historico(seed=seed)
+    h = hist[hist["ala"] == ala].set_index("data")
+    cap = h["capacidade"].iloc[-1]
+    occ = h["ocupados"] / cap
+    ultimo = h.index.max()
+    recentes = occ.iloc[-56:]
+    nivel = occ.iloc[-1] - recentes.mean()
+    linhas = []
+    for passo, horas in enumerate([24, 48, 72], start=1):
+        alvo = ultimo + pd.Timedelta(days=passo)
+        mesmo_dia = recentes[recentes.index.dayofweek == alvo.dayofweek]
+        prev = mesmo_dia.mean() + nivel * (0.7 ** passo)
+        erro = recentes.std() * (0.6 + 0.25 * passo)
+        linhas.append({
+            "horizonte_h": horas, "data": alvo,
+            "previsto": float(np.clip(prev, 0, 1.0)),
+            "lim_inf": float(np.clip(prev - 1.64 * erro, 0, 1.0)),
+            "lim_sup": float(np.clip(prev + 1.64 * erro, 0, 1.0)),
+        })
+    return pd.DataFrame(linhas)
+
+
+def fatores_previsao(ala: str) -> pd.DataFrame:
+    """O que mais pesa na previsão. EXEMPLO FIXO — no futuro virá dos valores SHAP."""
+    return pd.DataFrame({
+        "fator": ["Ocupação de ontem", "Dia da semana (segunda)", "Cirurgias agendadas",
+                  "Altas previstas", "Mês do ano"],
+        "impacto": [0.09, 0.05, 0.03, -0.04, 0.01],
+    })
