@@ -20,14 +20,18 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-# Números FICTÍCIOS. Substituir pelos dados reais do HC-UFG no mapeamento.
+# Calibrado com dados REAIS do HC-UFG: AIH do DATASUS, jan/2023 a jun/2026
+# (gerado por scripts/baixar_aih.py). Chegadas/dia e permanência média são reais.
+# CAPACIDADE é ESTIMADA (maior número de internados ao mesmo tempo no período):
+# confirmar o número oficial de leitos no CNES ou com o NIR do HC-UFG.
+# UTI: as AIH não dizem quando o paciente estava na UTI, então ela continua fictícia.
 ALAS = {
     #  nome               leitos  chegadas/dia  permanência média (dias)
-    "Clínica Médica":    (60,     9.0,          5.8),
-    "Clínica Cirúrgica": (45,     8.5,          4.6),
-    "UTI Adulto":        (20,     2.6,          6.5),
-    "Pediatria":         (30,     4.2,          4.8),
-    "Obstetrícia":       (25,     8.0,          2.4),
+    "Clínica Médica":    (110,    9.69,         7.5),
+    "Clínica Cirúrgica": (105,    11.38,        5.7),
+    "UTI Adulto":        (20,     2.6,          6.5),   # FICTÍCIO
+    "Pediatria":         (40,     3.08,         6.6),
+    "Obstetrícia":       (30,     2.76,         5.0),
 }
 
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
@@ -39,8 +43,8 @@ DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
 # respiratórias; fim de ano tem menos cirurgias eletivas.
 EFEITO_MES = [-0.01, 0.00, 0.01, 0.02, 0.03, 0.04, 0.04, 0.03, 0.01, 0.00, -0.01, -0.02]
 
-# Peso de cada dia da semana nas chegadas (seg=0 ... dom=6)
-SAZONALIDADE_SEMANAL = np.array([1.20, 1.12, 1.05, 1.02, 0.98, 0.80, 0.83])
+# Peso de cada dia da semana nas chegadas (seg=0 ... dom=6), medido nas AIH do HC-UFG
+SAZONALIDADE_SEMANAL = np.array([1.31, 1.19, 1.17, 1.14, 0.78, 0.61, 0.80])  # real (AIH)
 
 
 def _lognormal(rng, media, cv, n):
