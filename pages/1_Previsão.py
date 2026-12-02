@@ -41,12 +41,28 @@ fig.add_hline(y=LIMITE_ATENCAO, line=dict(color="#B7791F", dash="dash"),
 fig.update_layout(yaxis_tickformat=".0%", yaxis_range=[0.4, 1.05], height=420,
                   margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h"))
 st.plotly_chart(fig, width="stretch")
+if (prev["lim_sup"] >= 1.0).any():
+    st.caption("A faixa provável foi limitada a 100%: acima disso a ala já estaria lotada, "
+               "com pacientes esperando leito.")
 
 st.subheader("Por que o modelo prevê isso")
-st.caption("Exemplo fixo. Quando o modelo XGBoost estiver pronto, estes valores virão do SHAP.")
-f = fatores_previsao(ala).sort_values("impacto")
-fig2 = go.Figure(go.Bar(x=f["impacto"], y=f["fator"], orientation="h",
-                        marker_color=["#B3261E" if v > 0 else "#2E7D4F" for v in f["impacto"]]))
-fig2.update_layout(xaxis_tickformat="+.0%", height=260, margin=dict(l=10, r=10, t=10, b=10),
-                   xaxis_title="Quanto empurra a ocupação para cima (vermelho) ou para baixo (verde)")
+alvo = prev["data"].iloc[0]
+st.caption(f"Previsão para amanhã ({alvo:%d/%m}). Exemplo ilustrativo: quando o modelo "
+           "XGBoost estiver pronto, estes valores virão do SHAP.")
+st.markdown(
+    '<span style="color:#B3261E;font-weight:600">■ Aumenta a ocupação</span>'
+    '&nbsp;&nbsp;&nbsp;'
+    '<span style="color:#2E7D4F;font-weight:600">■ Libera leitos</span>',
+    unsafe_allow_html=True,
+)
+f = fatores_previsao(ala, alvo).sort_values("impacto")
+f = f[f["impacto"] != 0]
+fig2 = go.Figure(go.Bar(
+    x=f["impacto"], y=f["fator"], orientation="h",
+    marker_color=["#B3261E" if v > 0 else "#2E7D4F" for v in f["impacto"]],
+    text=[f"{v:+.0%}" for v in f["impacto"]], textposition="outside",
+    hovertemplate="%{y}: %{x:+.0%}<extra></extra>",
+))
+fig2.update_layout(xaxis_tickformat="+.0%", height=280, showlegend=False,
+                   margin=dict(l=10, r=40, t=10, b=10))
 st.plotly_chart(fig2, width="stretch")

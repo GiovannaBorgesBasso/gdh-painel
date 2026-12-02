@@ -30,6 +30,15 @@ ALAS = {
     "Obstetrícia":       (25,     8.0,          2.4),
 }
 
+MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+         "agosto", "setembro", "outubro", "novembro", "dezembro"]
+DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+               "sexta-feira", "sábado", "domingo"]
+
+# Efeito de cada mês na ocupação (fictício): inverno tem mais doenças
+# respiratórias; fim de ano tem menos cirurgias eletivas.
+EFEITO_MES = [-0.01, 0.00, 0.01, 0.02, 0.03, 0.04, 0.04, 0.03, 0.01, 0.00, -0.01, -0.02]
+
 # Peso de cada dia da semana nas chegadas (seg=0 ... dom=6)
 SAZONALIDADE_SEMANAL = np.array([1.20, 1.12, 1.05, 1.02, 0.98, 0.80, 0.83])
 
@@ -47,7 +56,9 @@ def carregar_historico(dias: int = 180, seed: int = 42) -> pd.DataFrame:
     datas = pd.date_range(end=hoje, periods=dias, freq="D")
     linhas = []
     for ala, (cap, lam, perm) in ALAS.items():
-        saidas = []  # dia (índice) em que cada paciente internado sai
+        # Começa "aquecido": ~85% dos leitos já ocupados, com altas espalhadas
+        # nos próximos dias. Sem isso, o início do histórico seria um hospital vazio.
+        saidas = [int(x) for x in rng.integers(1, int(perm * 2) + 2, int(cap * 0.85))]
         for i, d in enumerate(datas):
             fator = SAZONALIDADE_SEMANAL[d.dayofweek]
             n = rng.poisson(lam * fator)
@@ -101,10 +112,24 @@ def prever(ala: str, seed: int = 42) -> pd.DataFrame:
     return pd.DataFrame(linhas)
 
 
-def fatores_previsao(ala: str) -> pd.DataFrame:
-    """O que mais pesa na previsão. EXEMPLO FIXO — no futuro virá dos valores SHAP."""
+def fatores_previsao(ala: str, data_alvo=None) -> pd.DataFrame:
+    """O que mais pesa na previsão para `data_alvo` (padrão: amanhã).
+
+    EXEMPLO ilustrativo: no futuro virá dos valores SHAP do XGBoost. Os rótulos
+    já usam o mês e o dia da semana reais da data prevista.
+    impacto > 0: aumenta a ocupação | impacto < 0: libera leitos
+    """
+    if data_alvo is None:
+        data_alvo = pd.Timestamp.today().normalize() + pd.Timedelta(days=1)
+    data_alvo = pd.Timestamp(data_alvo)
+    efeito_dia = round(float(SAZONALIDADE_SEMANAL[data_alvo.dayofweek] - 1) * 0.4, 3)
     return pd.DataFrame({
-        "fator": ["Ocupação de ontem", "Dia da semana (segunda)", "Cirurgias agendadas",
-                  "Altas previstas", "Mês do ano"],
-        "impacto": [0.09, 0.05, 0.03, -0.04, 0.01],
+        "fator": [
+            "Ocupação atual da ala",
+            f"Dia da semana: {DIAS_SEMANA[data_alvo.dayofweek]}",
+            "Cirurgias agendadas",
+            "Altas de pacientes previstas (liberam leitos)",
+            f"Mês: {MESES[data_alvo.month - 1]}",
+        ],
+        "impacto": [0.09, efeito_dia, 0.03, -0.04, EFEITO_MES[data_alvo.month - 1]],
     })
