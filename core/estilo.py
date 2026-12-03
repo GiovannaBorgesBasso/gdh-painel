@@ -46,6 +46,8 @@ h1 { font-weight: 600; letter-spacing: -0.01em; }
 .horas span { flex: 1; text-align: center; border-radius: 6px; padding: 3px 0; font-size: 0.8rem;
               font-weight: 600; color: #1B1F3B; }
 .horas span i { display: block; font-style: normal; font-weight: 400; font-size: 0.7rem; }
+.tendencia { margin-top: 10px; font-size: 0.85rem; opacity: 0.9; }
+.tendencia .seta { font-size: 1.05rem; margin-right: 2px; }
 .secao { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7;
          margin: 1.4rem 0 0.5rem; }
 

@@ -52,6 +52,16 @@ DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
 EFEITO_MES = [-0.01, 0.00, 0.01, 0.02, 0.03, 0.04, 0.04, 0.03, 0.01, 0.00, -0.01, -0.02]
 
 # Peso de cada dia da semana nas chegadas (seg=0 ... dom=6), medido nas AIH do HC-UFG
+# Capacidade OFICIAL do CNES, quando data/leitos_hcufg.csv existe
+# (gerado por scripts/baixar_leitos.py). Substitui as estimativas acima.
+for _ala, _cap in datasus.capacidades_oficiais().items():
+    if _ala in ALAS:
+        ALAS[_ala] = (_cap,) + ALAS[_ala][1:]
+
+# Ocupação pode passar de 100% (pacientes acima da capacidade oficial, em
+# leitos de outras alas ou extras). Limitamos os gráficos a 150%.
+TETO_OCUPACAO = 1.5
+
 SAZONALIDADE_SEMANAL = np.array([1.31, 1.19, 1.17, 1.14, 0.78, 0.61, 0.80])  # real (AIH)
 
 
@@ -154,9 +164,9 @@ def _prever_simples(ala: str, seed: int = 42) -> pd.DataFrame:
         erro = recentes.std() * (0.6 + 0.25 * passo)
         linhas.append({
             "horizonte_h": horas, "data": alvo,
-            "previsto": float(np.clip(prev, 0, 1.0)),
-            "lim_inf": float(np.clip(prev - 1.64 * erro, 0, 1.0)),
-            "lim_sup": float(np.clip(prev + 1.64 * erro, 0, 1.0)),
+            "previsto": float(np.clip(prev, 0, TETO_OCUPACAO)),
+            "lim_inf": float(np.clip(prev - 1.64 * erro, 0, TETO_OCUPACAO)),
+            "lim_sup": float(np.clip(prev + 1.64 * erro, 0, TETO_OCUPACAO)),
         })
     return pd.DataFrame(linhas)
 
@@ -170,7 +180,7 @@ def _prever_prophet(ala: str) -> pd.DataFrame:
     cap = h["capacidade"].iloc[-1]
     p = prophet(h["ocupados"].astype(float), dias=3)
     for c in ("previsto", "lim_inf", "lim_sup"):
-        p[c] = np.clip(p[c] / cap, 0, 1.0)
+        p[c] = np.clip(p[c] / cap, 0, TETO_OCUPACAO)
     p.insert(0, "horizonte_h", [24, 48, 72])
     return p
 
@@ -209,7 +219,7 @@ def _prever_xgboost(ala: str) -> pd.DataFrame:
     p = xgboost(None, dias=3, treinado=_xgboost_treinado(ala))
     cap = ALAS[ala][0]
     for c in ("previsto", "lim_inf", "lim_sup"):
-        p[c] = np.clip(p[c] / cap, 0, 1.0)
+        p[c] = np.clip(p[c] / cap, 0, TETO_OCUPACAO)
     p.insert(0, "horizonte_h", [24, 48, 72])
     return p
 

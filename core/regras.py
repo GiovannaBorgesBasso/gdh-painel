@@ -13,7 +13,7 @@ LIMITE_ATENCAO = 0.85   # acima disso: amarelo
 LIMITE_CRITICO = 0.95   # acima disso: vermelho
 
 CORES = {"verde": "#2E7D4F", "amarelo": "#B7791F", "vermelho": "#B3261E"}
-ROTULOS = {"verde": "Com folga", "amarelo": "Atenção", "vermelho": "Crítico"}
+ROTULOS = {"verde": "Tem vaga", "amarelo": "Apertado", "vermelho": "Lotando"}
 
 # Quem usa o painel. Cada perfil vê só os alertas que são dele.
 PERFIS = {

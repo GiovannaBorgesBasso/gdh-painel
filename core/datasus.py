@@ -27,6 +27,17 @@ MESES_INCOMPLETOS = 5
 INICIO = pd.Timestamp("2023-01-01")  # antes disso o arquivo só tem casos soltos
 
 
+ARQUIVO_LEITOS = ARQUIVO_AIH.parent / "leitos_hcufg.csv"
+
+
+def capacidades_oficiais() -> dict[str, int]:
+    """Leitos oficiais por ala no CNES (scripts/baixar_leitos.py). Vazio se não houver."""
+    if not ARQUIVO_LEITOS.exists():
+        return {}
+    leitos = pd.read_csv(ARQUIVO_LEITOS, dtype={"CODLEITO": str, "TP_LEITO": str})
+    return {a: int(q) for a, q in leitos.groupby("ala")["QT_EXIST"].sum().items() if a != "Outros"}
+
+
 def disponivel() -> bool:
     return ARQUIVO_AIH.exists()
 

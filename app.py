@@ -86,7 +86,7 @@ for i, r in enumerate(meus):
 # ---------- 2. Números do hospital ----------
 alas_vis = [ala_chefia] if ala_chefia else list(estado["ala"])
 e = estado[estado["ala"].isin(alas_vis)]
-livres = int((e["capacidade"] - e["ocupados"]).sum())
+livres = int((e["capacidade"] - e["ocupados"]).clip(lower=0).sum())
 em_risco = sum(1 for a in alas_vis if previsoes[a]["previsto"].max() >= LIMITE_CRITICO
                or float(e.loc[e["ala"] == a, "ocupacao"].iloc[0]) >= LIMITE_CRITICO)
 acima = int(e["acima_permanencia"].sum())
@@ -109,27 +109,38 @@ falta = any(r["tipo"] == "eletivas" and r["prioridade"] == 2 for r in recs)
 kpi(k4, "Cirurgias eletivas amanhã", eletivas, "", "ruim" if falta else "bom", "!" if falta else "✓")
 
 # ---------- 3. Cada ala: leitos livres agora e nos próximos dias ----------
+def _livres_txt(n: int) -> str:
+    return str(n) if n >= 0 else f"+{-n}"
+
+
 st.markdown('<div class="secao">Leitos livres por ala</div>', unsafe_allow_html=True)
 cols = st.columns(len(alas_vis))
 for col, ala in zip(cols, alas_vis):
     linha = e[e["ala"] == ala].iloc[0]
     p = previsoes[ala]
     livres_ala = int(linha["capacidade"] - linha["ocupados"])
+    numero_ala = (f"{livres_ala}<small> livres de {int(linha['capacidade'])}</small>" if livres_ala >= 0
+                  else f"+{-livres_ala}<small> acima dos {int(linha['capacidade'])} leitos</small>")
     pior = max(linha["ocupacao"], p["previsto"].max())
     classe = {"verde": "bom", "amarelo": "medio", "vermelho": "ruim"}[status(pior)]
     selo = "✓" if classe == "bom" else "!"
-    horas = "".join(
-        f'<span style="background:{cor_status(o)}">{max(int(round(linha["capacidade"] * (1 - o))), 0)}'
-        f'<i>em {h} h</i></span>'
-        for h, o in zip(p["horizonte_h"], p["previsto"])
-    )
+    # Uma linha só: para onde vai e o pior momento dos próximos 3 dias.
+    # Os valores dia a dia ficam na tela de detalhes.
+    livres_prev = [int(round(linha["capacidade"] * (1 - o))) for o in p["previsto"]]
+    i_pior = min(range(len(livres_prev)), key=lambda i: livres_prev[i])
+    pior_n, pior_h = livres_prev[i_pior], int(p["horizonte_h"].iloc[i_pior])
+    seta = "↘" if livres_prev[-1] < livres_ala - 1 else "↗" if livres_prev[-1] > livres_ala + 1 else "→"
+    pior_txt = f"{pior_n} livres" if pior_n >= 0 else f"+{-pior_n} acima"
+    horas = (f'<span class="seta">{seta}</span> mínimo de '
+             f'<b style="color:{cor_status(float(p["previsto"].max()))}">{pior_txt}</b> em {pior_h} h')
     col.markdown(f"""<div class="kpi {classe}"><div class="rotulo">{ala}</div>
-                     <div class="numero">{livres_ala}<small> livres de {int(linha['capacidade'])}</small></div>
-                     <div class="horas">{horas}</div><div class="selo">{selo}</div></div>""",
+                     <div class="numero">{numero_ala}</div>
+                     <div class="tendencia">{horas}</div><div class="selo">{selo}</div></div>""",
                  unsafe_allow_html=True)
     if col.button("Detalhes ›", key=f"ala_{ala}", width="stretch"):
         abrir_detalhes(ala)
 
-st.caption("Cores: verde = com folga · amarelo = atenção (acima de 85%) · vermelho = crítico (acima de 95%). "
-           "Os números nos quadradinhos são os leitos livres previstos.")
+st.caption("Cores: verde = tem vaga · amarelo = apertado, poucos leitos livres (mais de 85% ocupado) · "
+           "vermelho = lotando, praticamente sem vaga (mais de 95% ocupado). "
+           "A linha de baixo de cada ala mostra a tendência e o menor número de leitos livres previsto para os próximos 3 dias; \"+N\" = pacientes acima da capacidade oficial.")
 aviso_dados()
