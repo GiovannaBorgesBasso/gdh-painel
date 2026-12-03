@@ -196,4 +196,27 @@ def explicar_xgboost(treinado: dict, h: int = 1) -> pd.DataFrame:
     return pd.DataFrame({"fator": list(grupos), "leitos": [float(g) for g in grupos.values()]})
 
 
+# ---------------------------------------------------------------------------
+# SARIMA (ARIMA com sazonalidade semanal) — o modelo estatístico clássico
+# ---------------------------------------------------------------------------
+# ARIMA prevê o próximo valor a partir dos valores anteriores (AR), das
+# variações (I) e dos erros recentes (MA). O "S" acrescenta o ciclo de 7 dias.
+# Usamos só os últimos 365 dias: é suficiente e deixa o ajuste rápido.
+
+def sarima(serie: pd.Series, dias: int = 3) -> pd.DataFrame:
+    import warnings
+
+    from statsmodels.tsa.statespace.sarimax import SARIMAX
+
+    s = serie.astype(float).asfreq("D").iloc[-365:]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m = SARIMAX(s, order=(1, 1, 1), seasonal_order=(1, 0, 1, 7)).fit(disp=False)
+    f = m.get_forecast(dias)
+    faixa = f.conf_int(alpha=0.10)
+    return pd.DataFrame({"data": f.predicted_mean.index, "previsto": f.predicted_mean.values,
+                         "lim_inf": faixa.iloc[:, 0].values, "lim_sup": faixa.iloc[:, 1].values})
+
+
+MODELOS["SARIMA"] = sarima
 MODELOS["XGBoost"] = xgboost
