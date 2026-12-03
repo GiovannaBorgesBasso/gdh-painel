@@ -175,19 +175,51 @@ def _prever_prophet(ala: str) -> pd.DataFrame:
     return p
 
 
+def _tem(pacote: str) -> bool:
+    try:
+        __import__(pacote)
+        return True
+    except ImportError:
+        return False
+
+
 def modelo_usado(ala: str) -> str:
+    """XGBoost nas alas com dados reais: foi o melhor na média do teste e é o
+    único que explica a previsão (SHAP). Sem ele instalado, cai no Prophet."""
     if usa_dados_reais() and ala in datasus.ALAS_REAIS:
-        try:
-            import prophet  # noqa: F401
+        if _tem("xgboost"):
+            return "XGBoost"
+        if _tem("prophet"):
             return "Prophet"
-        except ImportError:
-            pass
     return "Média dos mesmos dias da semana"
+
+
+@lru_cache(maxsize=16)
+def _xgboost_treinado(ala: str) -> dict:
+    from core.modelos import treinar_xgboost
+
+    hist = carregar_historico()
+    return treinar_xgboost(hist[hist["ala"] == ala].set_index("data")["ocupados"])
+
+
+@lru_cache(maxsize=16)
+def _prever_xgboost(ala: str) -> pd.DataFrame:
+    from core.modelos import xgboost
+
+    p = xgboost(None, dias=3, treinado=_xgboost_treinado(ala))
+    cap = ALAS[ala][0]
+    for c in ("previsto", "lim_inf", "lim_sup"):
+        p[c] = np.clip(p[c] / cap, 0, 1.0)
+    p.insert(0, "horizonte_h", [24, 48, 72])
+    return p
 
 
 def prever(ala: str, seed: int = 42) -> pd.DataFrame:
     """Previsão de ocupação (fração 0–1) para 24, 48 e 72 h."""
-    if modelo_usado(ala) == "Prophet":
+    modelo = modelo_usado(ala)
+    if modelo == "XGBoost":
+        return _prever_xgboost(ala).copy()
+    if modelo == "Prophet":
         return _prever_prophet(ala).copy()
     return _prever_simples(ala, seed)
 
@@ -195,13 +227,21 @@ def prever(ala: str, seed: int = 42) -> pd.DataFrame:
 def fatores_previsao(ala: str, data_alvo=None) -> pd.DataFrame:
     """O que mais pesa na previsão para `data_alvo` (padrão: amanhã).
 
-    EXEMPLO ilustrativo: no futuro virá dos valores SHAP do XGBoost. Os rótulos
-    já usam o mês e o dia da semana reais da data prevista.
+    Com XGBoost: valores SHAP reais (coluna extra "leitos"). Sem ele: um
+    exemplo ilustrativo com o mês e o dia da semana reais da data prevista.
     impacto > 0: aumenta a ocupação | impacto < 0: libera leitos
     """
     if data_alvo is None:
         data_alvo = data_referencia() + pd.Timedelta(days=1)
     data_alvo = pd.Timestamp(data_alvo)
+    if modelo_usado(ala) == "XGBoost":
+        # REAL: valores SHAP do XGBoost, em leitos, convertidos em fração da ala
+        from core.modelos import explicar_xgboost
+
+        h = max(1, (data_alvo - data_referencia()).days)
+        f = explicar_xgboost(_xgboost_treinado(ala), h=min(h, 3))
+        f["impacto"] = f["leitos"] / ALAS[ala][0]
+        return f
     efeito_dia = round(float(SAZONALIDADE_SEMANAL[data_alvo.dayofweek] - 1) * 0.4, 3)
     return pd.DataFrame({
         "fator": [

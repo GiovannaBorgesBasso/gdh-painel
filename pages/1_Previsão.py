@@ -84,24 +84,40 @@ if (prev["lim_sup"] >= 1.0).any():
 
 st.subheader("Por que o modelo prevê isso")
 alvo = prev["data"].iloc[0]
-st.caption(f"Previsão para amanhã ({alvo:%d/%m}). Exemplo ilustrativo: quando o modelo "
-           "XGBoost estiver pronto, estes valores virão do SHAP.")
+f = fatores_previsao(ala, alvo)
+real = "leitos" in f.columns
+if real:
+    hoje_ocup = int(h["ocupados"].iloc[-1])
+    amanha = prev["previsto"].iloc[0] * cap
+    st.caption(f"Hoje: {hoje_ocup} leitos ocupados. Previsão para amanhã ({alvo:%d/%m}): "
+               f"~{amanha:.0f}. Cada barra mostra quantos leitos aquele fator acrescenta "
+               "ou libera em relação a hoje (valores SHAP do modelo XGBoost).")
+    f = f[f["leitos"].abs() >= 0.5]
+    x, texto, fmt = f["leitos"], [f"{v:+.0f}" for v in f["leitos"]], "+.0f"
+else:
+    st.caption(f"Previsão para amanhã ({alvo:%d/%m}). Exemplo ilustrativo: instale o "
+               "XGBoost para ver os valores reais (SHAP).")
+    f = f[f["impacto"] != 0]
+    x, texto, fmt = f["impacto"], [f"{v:+.0%}" for v in f["impacto"]], "+.0%"
 st.markdown(
     '<span style="color:#FF5C6C;font-weight:600">■ Aumenta a ocupação</span>'
     '&nbsp;&nbsp;&nbsp;'
     '<span style="color:#2BD47D;font-weight:600">■ Libera leitos</span>',
     unsafe_allow_html=True,
 )
-f = fatores_previsao(ala, alvo).sort_values("impacto")
-f = f[f["impacto"] != 0]
+ordem = x.sort_values().index
 fig2 = go.Figure(go.Bar(
-    x=f["impacto"], y=f["fator"], orientation="h",
-    marker_color=["#FF5C6C" if v > 0 else "#2BD47D" for v in f["impacto"]],
-    text=[f"{v:+.0%}" for v in f["impacto"]], textposition="outside",
-    hovertemplate="%{y}: %{x:+.0%}<extra></extra>",
+    x=x[ordem], y=f.loc[ordem, "fator"], orientation="h",
+    marker_color=["#FF5C6C" if v > 0 else "#2BD47D" for v in x[ordem]],
+    text=[texto[list(f.index).index(i)] for i in ordem], textposition="outside",
+    hovertemplate="%{y}<extra></extra>", cliponaxis=False,
 ))
-fig2.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", xaxis_tickformat="+.0%", height=280, showlegend=False,
-                   margin=dict(l=10, r=40, t=10, b=10))
+folga = (x.max() - min(x.min(), 0)) * 0.15 + (1 if real else 0.01)
+fig2.update_xaxes(range=[min(x.min(), 0) - folga, max(x.max(), 0) + folga],
+                  title_text="leitos em relação a hoje" if real else None)
+fig2.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                   xaxis_tickformat=fmt, height=280, showlegend=False,
+                   margin=dict(l=10, r=60, t=10, b=10))
 st.plotly_chart(fig2, width="stretch")
 
 aviso_dados()
