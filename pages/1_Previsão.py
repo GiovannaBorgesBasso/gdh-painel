@@ -86,7 +86,9 @@ fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bg
 st.plotly_chart(fig, width="stretch")
 modelo = modelo_usado(ala)
 texto = f"Modelo: {modelo}."
-metricas = Path(__file__).resolve().parent.parent / "data" / "metricas_modelos.csv"
+from core.datasus import arquivo
+
+metricas = arquivo("metricas_modelos.csv")
 if metricas.exists():
     m = pd.read_csv(metricas)
     m = m[(m["ala"] == ala) & (m["modelo"] == modelo)]

@@ -15,7 +15,9 @@ from pathlib import Path
 
 import pandas as pd
 
-METRICAS = Path(__file__).resolve().parent.parent / "data" / "metricas_modelos.csv"
+from core.datasus import arquivo  # noqa: E402
+
+METRICAS = arquivo("metricas_modelos.csv")
 
 # Erro típico em % dos leitos da ala
 LIMITE_ALTA = 0.05

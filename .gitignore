@@ -42,3 +42,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Exceção: extrato mínimo de dados PÚBLICOS (DATASUS) para o painel online
+# (gerado por scripts/exportar_dados_publicos.py)
+!dados_publicos/*.csv

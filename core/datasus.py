@@ -14,7 +14,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ARQUIVO_AIH = Path(__file__).resolve().parent.parent / "data" / "aih_hcufg.csv"
+_RAIZ = Path(__file__).resolve().parent.parent
+
+
+def arquivo(nome: str, publico: str | None = None) -> Path:
+    """Usa data/<nome> se existir (computador local); senão o extrato em
+    dados_publicos/ (painel online). Ver scripts/exportar_dados_publicos.py."""
+    local = _RAIZ / "data" / nome
+    return local if local.exists() else _RAIZ / "dados_publicos" / (publico or nome)
+
+
+ARQUIVO_AIH = arquivo("aih_hcufg.csv", "aih_hcufg.csv.gz")
 
 # Alas que as AIH conseguem separar (a UTI não: a AIH só diz quantos dias de UTI)
 ALAS_REAIS = ["Clínica Médica", "Clínica Cirúrgica", "Pediatria", "Obstetrícia"]
@@ -27,7 +37,7 @@ MESES_INCOMPLETOS = 5
 INICIO = pd.Timestamp("2023-01-01")  # antes disso o arquivo só tem casos soltos
 
 
-ARQUIVO_LEITOS = ARQUIVO_AIH.parent / "leitos_hcufg.csv"
+ARQUIVO_LEITOS = arquivo("leitos_hcufg.csv")
 
 
 def capacidades_oficiais() -> dict[str, int]:
