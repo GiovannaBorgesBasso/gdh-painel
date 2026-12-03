@@ -1,46 +1,83 @@
-"""Previsão de ocupação de uma ala e o porquê dela."""
+"""Detalhes de uma ala: a decisão recomendada, a previsão e o porquê dela.
+
+Aqui sim entram gráficos: é a tela para quem quer conferir antes de decidir.
+"""
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from core.dados import ALAS, carregar_historico, fatores_previsao, prever
+from pathlib import Path
+
+from core.confianca import confianca
+from core.dados import ALAS, carregar_historico, estado_atual, fatores_previsao, modelo_usado, prever
 from core.estilo import aplicar_estilo, aviso_dados
-from core.regras import LIMITE_ATENCAO, LIMITE_CRITICO, status, ROTULOS
+from core.regras import LIMITE_ATENCAO, LIMITE_CRITICO, ROTULOS, recomendacoes, status
 
 st.set_page_config(page_title="Previsão", page_icon="📈", layout="wide")
 aplicar_estilo()
 
-st.title("Previsão de ocupação")
-aviso_dados()
+st.title("Detalhes da decisão")
+lista = list(ALAS)
+padrao = st.session_state.get("ala_detalhe", lista[0])
+ala = st.selectbox("Ala", lista, index=lista.index(padrao) if padrao in lista else 0)
+st.session_state["ala_detalhe"] = ala
 
-ala = st.selectbox("Ala", list(ALAS))
+# ---------- A decisão (repete o alerta da tela inicial, com o raciocínio) ----------
+estado = estado_atual()
+recs = [r for r in recomendacoes(estado, {a: prever(a) for a in ALAS}) if r["ala"] == ala]
+classe = {1: "urgente", 2: "atencao", 3: "info"}
+if not recs:
+    st.success("Nenhuma ação necessária para esta ala nas próximas 72 h.")
+for r in recs:
+    acoes = "".join(f"<li>{a}</li>" for a in r["acoes"])
+    st.markdown(f"""<div class="decisao {classe[r['prioridade']]}">
+                      <div class="decisao-titulo">{r['titulo']}</div>
+                      <div class="decisao-motivo">{r['motivo']}</div>
+                      <ul>{acoes}</ul></div>""", unsafe_allow_html=True)
 hist = carregar_historico()
 h = hist[hist["ala"] == ala].tail(30)
 h = h.assign(ocupacao=h["ocupados"] / h["capacidade"])
 prev = prever(ala)
 
 pior = prev.loc[prev["previsto"].idxmax()]
+cap = int(h["capacidade"].iloc[-1])
+c = confianca(ala, modelo_usado(ala), int(pior["horizonte_h"]), cap, pior["lim_inf"], pior["lim_sup"])
 st.subheader(f"Em até 72 h: {ROTULOS[status(pior['previsto'])].lower()}, "
              f"pico de {pior['previsto']:.0%} em {int(pior['horizonte_h'])} h")
+erro_txt = f", erro típico de ±{c['erro_leitos']} leitos" if c["erro_leitos"] else ""
+st.markdown(f"**{c['bolinhas']} {c['rotulo']}**{erro_txt}. "
+            "Compare com o que você vê na ala: se não fizer sentido, confie na sua experiência.")
 
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=h["data"], y=h["ocupacao"], name="Ocorrido",
-                         line=dict(color="#5B7083", width=2)))
+                         line=dict(color="#9AA3C7", width=2)))
 ponte = pd.concat([h[["data", "ocupacao"]].tail(1).rename(columns={"ocupacao": "previsto"}),
                    prev[["data", "previsto"]]])
 fig.add_trace(go.Scatter(x=list(prev["data"]) + list(prev["data"])[::-1],
                          y=list(prev["lim_sup"]) + list(prev["lim_inf"])[::-1],
-                         fill="toself", fillcolor="rgba(31,95,139,0.18)", line=dict(width=0),
+                         fill="toself", fillcolor="rgba(127,227,255,0.18)", line=dict(width=0),
                          name="Faixa provável", hoverinfo="skip"))
 fig.add_trace(go.Scatter(x=ponte["data"], y=ponte["previsto"], name="Previsto",
-                         line=dict(color="#1F5F8B", width=3, dash="dot")))
-fig.add_hline(y=LIMITE_CRITICO, line=dict(color="#B3261E", dash="dash"),
+                         line=dict(color="#7FE3FF", width=3, dash="dot")))
+fig.add_hline(y=LIMITE_CRITICO, line=dict(color="#FF5C6C", dash="dash"),
               annotation_text="Crítico", annotation_position="top left")
-fig.add_hline(y=LIMITE_ATENCAO, line=dict(color="#B7791F", dash="dash"),
+fig.add_hline(y=LIMITE_ATENCAO, line=dict(color="#F5B83D", dash="dash"),
               annotation_text="Atenção", annotation_position="top left")
-fig.update_layout(yaxis_tickformat=".0%", yaxis_range=[0.4, 1.05], height=420,
+fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", yaxis_tickformat=".0%", yaxis_range=[min(0.4, float(h["ocupacao"].min()) - 0.05, float(prev["lim_inf"].min()) - 0.05), 1.05], height=420,
                   margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h"))
 st.plotly_chart(fig, width="stretch")
+modelo = modelo_usado(ala)
+texto = f"Modelo: {modelo}."
+metricas = Path(__file__).resolve().parent.parent / "data" / "metricas_modelos.csv"
+if metricas.exists():
+    m = pd.read_csv(metricas)
+    m = m[(m["ala"] == ala) & (m["modelo"] == modelo)]
+    if not m.empty:
+        e = m.set_index("horizonte_h")
+        texto += (f" No teste com os últimos 6 meses, errou em média "
+                  f"{e.loc[24, 'MAE']:.0f} leitos em 24 h e {e.loc[72, 'MAE']:.0f} leitos em 72 h "
+                  f"({e.loc[24, 'MAPE']:.0f}% e {e.loc[72, 'MAPE']:.0f}%).")
+st.caption(texto)
 if (prev["lim_sup"] >= 1.0).any():
     st.caption("A faixa provável foi limitada a 100%: acima disso a ala já estaria lotada, "
                "com pacientes esperando leito.")
@@ -50,19 +87,21 @@ alvo = prev["data"].iloc[0]
 st.caption(f"Previsão para amanhã ({alvo:%d/%m}). Exemplo ilustrativo: quando o modelo "
            "XGBoost estiver pronto, estes valores virão do SHAP.")
 st.markdown(
-    '<span style="color:#B3261E;font-weight:600">■ Aumenta a ocupação</span>'
+    '<span style="color:#FF5C6C;font-weight:600">■ Aumenta a ocupação</span>'
     '&nbsp;&nbsp;&nbsp;'
-    '<span style="color:#2E7D4F;font-weight:600">■ Libera leitos</span>',
+    '<span style="color:#2BD47D;font-weight:600">■ Libera leitos</span>',
     unsafe_allow_html=True,
 )
 f = fatores_previsao(ala, alvo).sort_values("impacto")
 f = f[f["impacto"] != 0]
 fig2 = go.Figure(go.Bar(
     x=f["impacto"], y=f["fator"], orientation="h",
-    marker_color=["#B3261E" if v > 0 else "#2E7D4F" for v in f["impacto"]],
+    marker_color=["#FF5C6C" if v > 0 else "#2BD47D" for v in f["impacto"]],
     text=[f"{v:+.0%}" for v in f["impacto"]], textposition="outside",
     hovertemplate="%{y}: %{x:+.0%}<extra></extra>",
 ))
-fig2.update_layout(xaxis_tickformat="+.0%", height=280, showlegend=False,
+fig2.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", xaxis_tickformat="+.0%", height=280, showlegend=False,
                    margin=dict(l=10, r=40, t=10, b=10))
 st.plotly_chart(fig2, width="stretch")
+
+aviso_dados()

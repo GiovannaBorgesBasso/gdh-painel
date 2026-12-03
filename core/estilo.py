@@ -1,32 +1,61 @@
-"""Estilo visual compartilhado. Streamlit limita o CSS, então mantemos simples."""
+"""Estilo visual compartilhado (tema escuro de "central de comando")."""
 import streamlit as st
+
+# Cores de status, iguais ao Kanban de leitos do SUS
+VERDE, AMARELO, VERMELHO = "#2BD47D", "#F5B83D", "#FF5C6C"
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap');
-html, body, [class*="css"], .stMarkdown, h1, h2, h3 { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+html, body, [class*="css"], .stMarkdown, h1, h2, h3, button { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
 h1 { font-weight: 600; letter-spacing: -0.01em; }
+.block-container { padding-top: 2rem; }
 
-.decisao { border-left: 6px solid; border-radius: 4px; padding: 0.9rem 1.1rem;
-           margin-bottom: 0.7rem; background: var(--secondary-background-color); }
-.decisao.urgente { border-color: #B3261E; }
-.decisao.atencao { border-color: #B7791F; }
-.decisao.info    { border-color: #5B7083; }
-.decisao-ala    { font-size: 0.82rem; opacity: 0.7; }
-.decisao-titulo { font-size: 1.15rem; font-weight: 600; margin: 0.1rem 0 0.25rem; }
+/* ---------- Alertas (estilo Defesa Civil) ---------- */
+.alerta { display: flex; gap: 14px; align-items: center; border-radius: 10px;
+          padding: 14px 16px; background: #23284F; border-left: 8px solid; margin-bottom: 4px; }
+.alerta.p1 { border-color: #FF5C6C; background: #3A2440; }
+.alerta.p2 { border-color: #F5B83D; background: #352F3A; }
+.alerta.p3 { border-color: #5E8BFF; }
+.alerta .icone { flex: 0 0 38px; height: 38px; border-radius: 50%; display: grid;
+                 place-items: center; font-weight: 700; font-size: 1.3rem; color: #fff; }
+.alerta.p1 .icone { background: #FF5C6C; }
+.alerta.p2 .icone { background: #F5B83D; color: #1B1F3B; }
+.alerta.p3 .icone { background: #5E8BFF; }
+.alerta .texto { flex: 1; min-width: 0; }
+.alerta .onde { font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+.alerta .acao { font-size: 1rem; margin-top: 2px; opacity: 0.92; }
+.alerta .acao b { color: #7FE3FF; }
+.conf { flex: 0 0 auto; text-align: right; font-size: 0.85rem; opacity: 0.9; line-height: 1.3; }
+.conf .dots { font-size: 1.05rem; letter-spacing: 2px; }
+.conf.alta .dots { color: #2BD47D; } .conf.media .dots { color: #F5B83D; } .conf.baixa .dots { color: #FF5C6C; }
+.tudo-ok { border-radius: 10px; padding: 16px; background: #1E3B36; border-left: 8px solid #2BD47D;
+           font-size: 1.15rem; font-weight: 600; }
+
+/* ---------- Blocos de KPI ---------- */
+.kpi { position: relative; border-radius: 10px; padding: 14px 16px; background: #23284F; min-height: 104px; margin-bottom: 12px;
+       height: 100%; border: 2px solid transparent; }
+.kpi.bom { border-color: #2BD47D; } .kpi.ruim { border-color: #FF5C6C; } .kpi.medio { border-color: #F5B83D; }
+.kpi .rotulo { font-size: 0.92rem; opacity: 0.85; padding-right: 32px; }
+.kpi .numero { font-size: 2.6rem; font-weight: 700; line-height: 1.05; margin-top: 2px; }
+.kpi .numero small { font-size: 1rem; font-weight: 400; opacity: 0.6; }
+.kpi .selo { position: absolute; right: 12px; top: 12px; width: 26px; height: 26px; border-radius: 50%;
+             display: grid; place-items: center; font-weight: 700; color: #fff; font-size: 1rem; }
+.kpi.bom .selo { background: #2BD47D; } .kpi.ruim .selo { background: #FF5C6C; } .kpi.medio .selo { background: #F5B83D; color:#1B1F3B; }
+.horas { display: flex; gap: 6px; margin-top: 10px; }
+.horas span { flex: 1; text-align: center; border-radius: 6px; padding: 3px 0; font-size: 0.8rem;
+              font-weight: 600; color: #1B1F3B; }
+.horas span i { display: block; font-style: normal; font-weight: 400; font-size: 0.7rem; }
+.secao { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7;
+         margin: 1.4rem 0 0.5rem; }
+
+/* ---------- Detalhes ---------- */
+.decisao { border-left: 6px solid; border-radius: 6px; padding: 0.9rem 1.1rem;
+           margin-bottom: 0.7rem; background: #23284F; }
+.decisao.urgente { border-color: #FF5C6C; } .decisao.atencao { border-color: #F5B83D; } .decisao.info { border-color: #5E8BFF; }
+.decisao-titulo { font-size: 1.15rem; font-weight: 600; margin-bottom: 0.25rem; }
 .decisao-motivo { font-size: 0.92rem; opacity: 0.85; }
 .decisao ul { margin: 0.4rem 0 0 1.1rem; padding: 0; font-size: 0.92rem; }
-
-.ala { border-top: 6px solid; border-radius: 4px; padding: 0.8rem;
-       background: var(--secondary-background-color); height: 100%; }
-.ala-nome { font-weight: 500; font-size: 0.95rem; }
-.ala-num  { font-size: 2rem; font-weight: 600; line-height: 1.1; margin-top: 0.3rem; }
-.ala-num span { font-size: 1rem; opacity: 0.55; font-weight: 400; }
-.ala-status { font-size: 0.88rem; font-weight: 500; }
-.passos { display: flex; gap: 4px; margin: 0.6rem 0 0.4rem; }
-.passo { flex: 1; text-align: center; color: #fff; font-size: 0.75rem;
-         border-radius: 3px; padding: 2px 0; }
-.ala-rodape { font-size: 0.8rem; opacity: 0.7; }
 </style>
 """
 
@@ -36,4 +65,16 @@ def aplicar_estilo():
 
 
 def aviso_dados():
-    st.info("Protótipo com dados sintéticos. Os números não representam o HC-UFG.", icon="ℹ️")
+    from core.dados import data_referencia, usa_dados_reais
+
+    if usa_dados_reais():
+        st.caption(f"ℹ️ Dados reais do HC-UFG (internações do DATASUS) até "
+                   f"{data_referencia():%d/%m/%Y}, tratado aqui como \"hoje\". "
+                   "UTI, altas previstas e cirurgias eletivas ainda são simuladas.")
+    else:
+        st.caption("ℹ️ Protótipo com dados sintéticos. Os números não representam o HC-UFG.")
+
+
+def cor_status(ocupacao: float) -> str:
+    from core.regras import status
+    return {"verde": VERDE, "amarelo": AMARELO, "vermelho": VERMELHO}[status(ocupacao)]

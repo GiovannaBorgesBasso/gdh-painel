@@ -12,7 +12,9 @@ st.title("E se...?")
 st.caption("Teste uma mudança e compare com o cenário atual. Simulação de 30 dias.")
 aviso_dados()
 
-ala = st.selectbox("Ala", list(ALAS))
+lista = list(ALAS)
+padrao = st.session_state.get("ala_detalhe", lista[0])
+ala = st.selectbox("Ala", lista, index=lista.index(padrao) if padrao in lista else 0)
 cap, chegadas, perm = ALAS[ala]
 
 c1, c2, c3 = st.columns(3)

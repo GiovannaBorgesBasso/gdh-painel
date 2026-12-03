@@ -1,11 +1,15 @@
 """
 Camada de dados do painel.
 
-IMPORTANTE: tudo aqui é SINTÉTICO e provisório. Este arquivo é o "contrato"
-entre o front-end e o resto do time: enquanto os modelos reais (XGBoost,
-Prophet, DATASUS) não ficam prontos, estas funções devolvem dados falsos
-NO MESMO FORMATO que os reais deverão ter. Quando o time entregar os modelos,
-basta trocar o corpo das funções — as telas não mudam.
+Este arquivo é o "contrato" entre as telas e os dados/modelos: as telas só
+dependem do FORMATO das tabelas abaixo, não de como elas são produzidas.
+
+Origem dos dados hoje:
+  - Se data/aih_hcufg.csv existe (scripts/baixar_aih.py): ocupação REAL do
+    HC-UFG para Clínica Médica, Cirúrgica, Pediatria e Obstetrícia, e previsão
+    com Prophet. A "data de hoje" do painel é o último dia confiável dos dados.
+  - UTI, altas previstas e eletivas de amanhã continuam simuladas.
+  - Sem o arquivo, tudo volta a ser sintético (útil para quem clonar o repo).
 
 Contratos:
   carregar_historico()  -> DataFrame [data, ala, ocupados, capacidade]
@@ -17,8 +21,12 @@ Contratos:
 """
 from __future__ import annotations
 
+from functools import lru_cache
+
 import numpy as np
 import pandas as pd
+
+from core import datasus
 
 # Calibrado com dados REAIS do HC-UFG: AIH do DATASUS, jan/2023 a jun/2026
 # (gerado por scripts/baixar_aih.py). Chegadas/dia e permanência média são reais.
@@ -53,26 +61,50 @@ def _lognormal(rng, media, cv, n):
     return rng.lognormal(mu, np.sqrt(sigma2), n)
 
 
-def carregar_historico(dias: int = 180, seed: int = 42) -> pd.DataFrame:
-    """Ocupação diária por ala nos últimos `dias` dias (sintético)."""
-    rng = np.random.default_rng(seed)
-    hoje = pd.Timestamp.today().normalize()
-    datas = pd.date_range(end=hoje, periods=dias, freq="D")
+def _simular_ala(ala: str, datas: pd.DatetimeIndex, rng) -> list[dict]:
+    cap, lam, perm = ALAS[ala]
+    # Começa "aquecido": ~85% dos leitos já ocupados, com altas espalhadas
+    # nos próximos dias. Sem isso, o início do histórico seria um hospital vazio.
+    saidas = [int(x) for x in rng.integers(1, int(perm * 2) + 2, int(cap * 0.85))]
     linhas = []
-    for ala, (cap, lam, perm) in ALAS.items():
-        # Começa "aquecido": ~85% dos leitos já ocupados, com altas espalhadas
-        # nos próximos dias. Sem isso, o início do histórico seria um hospital vazio.
-        saidas = [int(x) for x in rng.integers(1, int(perm * 2) + 2, int(cap * 0.85))]
-        for i, d in enumerate(datas):
-            fator = SAZONALIDADE_SEMANAL[d.dayofweek]
-            n = rng.poisson(lam * fator)
-            estadias = np.ceil(_lognormal(rng, perm, 0.8, n)).astype(int)
-            saidas = [s for s in saidas if s > i]
-            for e in estadias:
-                if len(saidas) < cap:  # se lotado, paciente não entra (fica na espera)
-                    saidas.append(i + max(int(e), 1))
-            linhas.append({"data": d, "ala": ala, "ocupados": len(saidas), "capacidade": cap})
-    return pd.DataFrame(linhas)
+    for i, d in enumerate(datas):
+        fator = SAZONALIDADE_SEMANAL[d.dayofweek]
+        n = rng.poisson(lam * fator)
+        estadias = np.ceil(_lognormal(rng, perm, 0.8, n)).astype(int)
+        saidas = [s for s in saidas if s > i]
+        for e in estadias:
+            if len(saidas) < cap:  # se lotado, paciente não entra (fica na espera)
+                saidas.append(i + max(int(e), 1))
+        linhas.append({"data": d, "ala": ala, "ocupados": len(saidas), "capacidade": cap})
+    return linhas
+
+
+def usa_dados_reais() -> bool:
+    return datasus.disponivel()
+
+
+@lru_cache(maxsize=4)
+def _historico(seed: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    if usa_dados_reais():
+        real = datasus.censo_diario()
+        real["capacidade"] = real["ala"].map(lambda a: ALAS[a][0])
+        datas = pd.date_range(real["data"].min(), real["data"].max(), freq="D")
+        simuladas = [a for a in ALAS if a not in datasus.ALAS_REAIS]
+        sint = [linha for a in simuladas for linha in _simular_ala(a, datas, rng)]
+        return pd.concat([real, pd.DataFrame(sint)], ignore_index=True)
+    datas = pd.date_range(end=pd.Timestamp.today().normalize(), periods=180, freq="D")
+    return pd.DataFrame([linha for a in ALAS for linha in _simular_ala(a, datas, rng)])
+
+
+def carregar_historico(seed: int = 42) -> pd.DataFrame:
+    """Ocupação diária por ala -> [data, ala, ocupados, capacidade]."""
+    return _historico(seed).copy()
+
+
+def data_referencia() -> pd.Timestamp:
+    """O "hoje" do painel: último dia com dados."""
+    return carregar_historico()["data"].max()
 
 
 def estado_atual(seed: int = 42) -> pd.DataFrame:
@@ -82,17 +114,30 @@ def estado_atual(seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed + 1)
     hoje["ocupacao"] = hoje["ocupados"] / hoje["capacidade"]
     hoje["acima_permanencia"] = [int(rng.binomial(o, 0.12)) for o in hoje["ocupados"]]
+    if usa_dados_reais():
+        # Real: internados no dia de referência há mais tempo que 90% dos
+        # pacientes da mesma especialidade costumam ficar.
+        aih = datasus.carregar_aih()
+        ref = hoje["data"].iloc[0]
+        for i, ala in hoje["ala"].items():
+            g = aih[aih["especialidade"] == ala]
+            if g.empty:
+                continue
+            limite = g["dias_permanencia"].quantile(0.9)
+            dentro = g[(g["data_internacao"] <= ref) & (g["data_saida"] > ref)]
+            hoje.loc[i, "acima_permanencia"] = int(((ref - dentro["data_internacao"]).dt.days > limite).sum())
     hoje["altas_previstas_hoje"] = [int(rng.poisson(ALAS[a][1] * 0.8)) for a in hoje["ala"]]
     hoje["eletivas_amanha"] = [int(rng.integers(5, 12)) if a == "Clínica Cirúrgica" else 0
                                for a in hoje["ala"]]
     return hoje.drop(columns="data").reset_index(drop=True)
 
 
-def prever(ala: str, seed: int = 42) -> pd.DataFrame:
+def _prever_simples(ala: str, seed: int = 42) -> pd.DataFrame:
     """Previsão de ocupação (fração 0–1) para 24, 48 e 72 h.
 
-    PROVISÓRIO: média dos mesmos dias da semana nas últimas 8 semanas,
-    ajustada pelo nível atual. Será trocado pelo modelo do time.
+    Método simples (usado na UTI simulada ou se o Prophet não estiver
+    instalado): média dos mesmos dias da semana nas últimas 8 semanas,
+    ajustada pelo nível atual.
     """
     hist = carregar_historico(seed=seed)
     h = hist[hist["ala"] == ala].set_index("data")
@@ -116,6 +161,37 @@ def prever(ala: str, seed: int = 42) -> pd.DataFrame:
     return pd.DataFrame(linhas)
 
 
+@lru_cache(maxsize=16)
+def _prever_prophet(ala: str) -> pd.DataFrame:
+    from core.modelos import prophet
+
+    hist = carregar_historico()
+    h = hist[hist["ala"] == ala].set_index("data")
+    cap = h["capacidade"].iloc[-1]
+    p = prophet(h["ocupados"].astype(float), dias=3)
+    for c in ("previsto", "lim_inf", "lim_sup"):
+        p[c] = np.clip(p[c] / cap, 0, 1.0)
+    p.insert(0, "horizonte_h", [24, 48, 72])
+    return p
+
+
+def modelo_usado(ala: str) -> str:
+    if usa_dados_reais() and ala in datasus.ALAS_REAIS:
+        try:
+            import prophet  # noqa: F401
+            return "Prophet"
+        except ImportError:
+            pass
+    return "Média dos mesmos dias da semana"
+
+
+def prever(ala: str, seed: int = 42) -> pd.DataFrame:
+    """Previsão de ocupação (fração 0–1) para 24, 48 e 72 h."""
+    if modelo_usado(ala) == "Prophet":
+        return _prever_prophet(ala).copy()
+    return _prever_simples(ala, seed)
+
+
 def fatores_previsao(ala: str, data_alvo=None) -> pd.DataFrame:
     """O que mais pesa na previsão para `data_alvo` (padrão: amanhã).
 
@@ -124,7 +200,7 @@ def fatores_previsao(ala: str, data_alvo=None) -> pd.DataFrame:
     impacto > 0: aumenta a ocupação | impacto < 0: libera leitos
     """
     if data_alvo is None:
-        data_alvo = pd.Timestamp.today().normalize() + pd.Timedelta(days=1)
+        data_alvo = data_referencia() + pd.Timedelta(days=1)
     data_alvo = pd.Timestamp(data_alvo)
     efeito_dia = round(float(SAZONALIDADE_SEMANAL[data_alvo.dayofweek] - 1) * 0.4, 3)
     return pd.DataFrame({
