@@ -1,23 +1,43 @@
-# Painel de leitos HC-UFG (protótipo do front-end)
+# Gêmeo Digital de Leitos do HC-UFG
 
-Front-end do Gêmeo Digital de leitos (PIT/HU Brasil). Foco em **decisões**, não em dados.
+Painel do projeto PIT/HU Brasil: ocupação de hoje, previsão para as próximas 72 horas, explicação de cada
+previsão e simulação de decisões, calibrados com as internações reais do HC-UFG (DATASUS). Foco em
+**decisões**, não em dados.
+
+Online: https://leitos-hcufg.streamlit.app
 
 ## Rodar
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
+Sem a pasta `data/`, o painel usa o extrato público em `dados_publicos/`.
 
-## Telas
-- **Decisões de hoje** (`app.py`): o que o gestor precisa fazer agora + situação das alas no estilo Kanban (verde/amarelo/vermelho) com previsão de 24/48/72 h.
-- **Previsão** (`pages/1_Previsão.py`): curva de ocupação, faixa provável e "por que" (futuro SHAP).
-- **Simulador** (`pages/2_Simulador.py`): "e se...?" com SimPy (leitos extras, tempo de internação, demanda).
+## A página
+Uma página única, com rolagem:
+- **Capa** (`secoes/capa.py`)
+- **01 Situação agora** (`secoes/situacao.py`): filtros (perfil, alas, horizonte), indicadores e "o que fazer agora"
+- **02 Panorama por ala** (`secoes/panorama.py`): ocupação agora × prevista, distribuição dos leitos, tabela de 72 h
+- **03 Análise detalhada** (`secoes/detalhes.py`): previsão, "por que" (SHAP), histórico, desempenho dos modelos e simulador "e se...?"
 
 ## Estrutura
 ```
-core/dados.py      contrato de dados (hoje: SINTÉTICO) -> o time troca pelos modelos reais
-core/regras.py     transforma números em decisões (limites a validar com o HC-UFG)
-core/simulacao.py  simulação de eventos discretos (SimPy)
-core/estilo.py     visual compartilhado
+core/datasus.py    internações (AIH) e leitos (CNES) -> ocupação diária por ala
+core/dados.py      contrato de dados usado pelas telas (estado de hoje, previsões, fatores)
+core/modelos.py    Prophet, SARIMA, XGBoost + explicação SHAP
+core/confianca.py  nível de confiança de cada previsão (erro no teste com dados reais)
+core/regras.py     transforma números em alertas e ações (limites a validar com o HC-UFG)
+core/simulacao.py  simulação de eventos discretos (SimPy), calibrada e validada
+core/estilo.py     identidade visual, componentes e tema dos gráficos
+scripts/           baixar_aih.py, baixar_leitos.py, avaliar_modelos.py, exportar_dados_publicos.py
 ```
-Quando os modelos do time ficarem prontos, só `core/dados.py` (e talvez `simulacao.py`) muda. As telas continuam iguais.
+
+## Atualizar os dados
+```bash
+python scripts/baixar_aih.py
+python scripts/baixar_leitos.py
+python scripts/avaliar_modelos.py
+python scripts/exportar_dados_publicos.py
+```
+
+Ainda simulados: UTI Adulto, altas previstas e cirurgias eletivas (não existem nos dados públicos).

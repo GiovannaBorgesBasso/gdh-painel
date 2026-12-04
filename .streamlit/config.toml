@@ -1,7 +1,29 @@
+# Identidade "editorial hospitalar": fundo creme, verde hospitalar, cartões brancos.
+# Âmbar e vermelho NÃO entram aqui: ficam reservados para status de ocupação
+# (core/estilo.py), para que cor sempre signifique "atenção".
+
 [theme]
-base = "dark"
-primaryColor = "#7FE3FF"
-backgroundColor = "#161A3A"
-secondaryBackgroundColor = "#23284F"
-textColor = "#EEF0FA"
-font = "sans serif"
+base = "light"
+primaryColor = "#3A8B74"              # verde hospitalar: botões, sliders, pílulas, foco
+backgroundColor = "#F8F2E4"           # creme
+secondaryBackgroundColor = "#F3EDDF"  # fundo dos campos de filtro
+textColor = "#1E2B2F"
+font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+headingFont = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+baseRadius = "12px"
+borderColor = "#DCE5E1"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#FFFDF8"
+secondaryBackgroundColor = "#F3EDDF"
+
+[server]
+enableStaticServing = true      # fotos da capa em static/ (servidas em app/static/...)
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

@@ -46,3 +46,6 @@ desktop.ini
 # Exceção: extrato mínimo de dados PÚBLICOS (DATASUS) para o painel online
 # (gerado por scripts/exportar_dados_publicos.py)
 !dados_publicos/*.csv
+
+# backup local do instalador da página única
+_backup_antes_da_pagina_unica/
